@@ -1,0 +1,52 @@
+// Module included in the following assemblies:
+//
+// * scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc
+
+:_mod-docs-content-type: REFERENCE
+[id="cnf-troubleshooting-exec-cpu-affinity-reference_{context}"]
+= Common ExecCPUAffinity issues and resolutions
+
+[role="_abstract"]
+Use the following table to identify and resolve common issues with `ExecCPUAffinity` configuration.
+Each entry describes a symptom, its likely cause, and the steps to resolve it.
+
+.Common ExecCPUAffinity issues
+[cols="1,1,2", options="header"]
+|===
+|Symptom
+|Possible cause
+|Resolution
+
+|Exec process runs on all CPUs in the container's cpuset.
+|The pod does not belong to the Guaranteed QoS class.
+|Ensure every container in the pod defines CPU and memory limits that exactly equal their corresponding requests.
+For details, see link:https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/#criteria[Pod Quality of Service Classes] in the Kubernetes documentation.
+
+|Exec process runs on all CPUs in the container's cpuset.
+|The container uses a fractional CPU request, such as `500m`.
+|Update the pod specification to request a whole integer number of CPUs, such as `2` or `4`.
+
+|The `/etc/crio/crio.conf.d/99-runtimes.conf` file is missing or does not contain `exec_cpu_affinity`.
+|The MachineConfigPool (MCP) has not finished updating or the update failed.
+|Check the MCP status by running `oc get mcp`.
+All pools must show `UPDATED=True` and `UPDATING=False`.
+If the MCP is still updating, wait for the rollout to complete.
+The `ExecCPUAffinity` configuration change triggers a node reboot.
+
+|Exec process is pinned to an exclusive CPU instead of a shared CPU.
+|Shared CPUs are not defined in the `PerformanceProfile`, or the `MixedCPUsAllocation` Technology Preview feature is not enabled.
+a|To use shared CPUs with `ExecCPUAffinity`, verify that all of the following conditions are met:
+
+* The `TechPreviewNoUpgrade` feature set is enabled.
+* Shared CPUs are defined in the `PerformanceProfile` under `spec.cpu.shared`.
+* The `workloadHints.mixedCpus` field is set to `true` in the `PerformanceProfile`.
+* The container requests shared CPUs by including `workload.openshift.io/enable-shared-cpus: "1"` in the resource limits.
+
+If no shared CPUs are defined, the system defaults to the first exclusive (isolated) CPU.
+
+|`ExecCPUAffinity` is unexpectedly disabled.
+|The `performance.openshift.io/exec-cpu-affinity: "disable"` annotation is present on the `PerformanceProfile`.
+|Check the `PerformanceProfile` annotations by running `oc get performanceprofile <profile_name> -o yaml`.
+Remove the annotation to re-enable exec CPU pinning.
+Removing the annotation triggers a node reboot.
+|===

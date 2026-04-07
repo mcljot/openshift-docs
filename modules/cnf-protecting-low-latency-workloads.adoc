@@ -1,0 +1,58 @@
+// Module included in the following assemblies:
+//
+// * scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc
+
+:_mod-docs-content-type: CONCEPT
+[id="cnf-protecting-low-latency-workloads_{context}"]
+= How ExecCPUAffinity prevents latency spikes from exec operations
+
+[role="_abstract"]
+When you run exec operations such as `oc exec`, exec probes, or lifecycle hooks on a container with isolated CPUs, those processes can land on CPU cores running latency-sensitive workloads.
+This interference can cause latency spikes or, on real-time (RT) kernels, kernel deadlocks.
+The `ExecCPUAffinity` feature automatically pins these exec processes to a designated CPU within the container's cpuset, keeping your primary workload CPUs undisturbed.
+
+`ExecCPUAffinity` is enabled by default whenever you apply a `PerformanceProfile` to a node.
+The Node Tuning Operator (NTO) configures CRI-O to pin exec processes to the first available CPU in the container's cpuset.
+The feature operates at the container level and requires the following conditions:
+
+* *RuntimeClass*: The pod must use the `PerformanceProfile` runtime class, for example `performance-<profile_name>`.
+* *Guaranteed QoS class*: The pod must belong to the Guaranteed QoS class, with CPU and memory requests equal to their limits.
+* *Whole-integer CPU requests*: The container must request a whole integer number of CPUs, such as `2` or `4`. Fractional CPU requests, such as `500m`, do not trigger exec pinning.
+
+[discrete]
+== CPU selection logic
+
+The system automatically selects the first available CPU to host the exec process.
+When shared CPUs are configured through the `MixedCPUsAllocation` Technology Preview feature, the system prioritizes the first shared CPU.
+If no shared CPUs are available, it uses the first exclusive CPU in the container's cpuset.
+
+On systems with Simultaneous Multithreading (SMT) enabled, the first CPU includes its sibling thread.
+
+[NOTE]
+====
+If a pod contains multiple containers, only containers that request a whole integer number of CPUs use `ExecCPUAffinity`.
+Any container with fractional CPU requests follows the default behavior, allowing exec processes to run on any CPU within the container's cgroup set.
+====
+
+[discrete]
+== Opt-out annotation for `ExecCPUAffinity`
+
+If your workloads require exec processes to use any available core rather than being pinned, you can disable the feature by adding an annotation to the `PerformanceProfile`:
+
+[source,yaml]
+----
+metadata:
+  annotations:
+    performance.openshift.io/exec-cpu-affinity: "disable"
+----
+
+[WARNING]
+====
+Adding or removing this annotation triggers a MachineConfig rollout that reboots the affected nodes.
+====
+
+[IMPORTANT]
+====
+The `performance.openshift.io/exec-cpu-affinity: "disable"` annotation is a temporary opt-out mechanism and is expected to be removed in a future release.
+Plan to remove your dependency on this annotation.
+====

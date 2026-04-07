@@ -1,0 +1,104 @@
+// Module included in the following assemblies:
+//
+// * scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc
+
+:_mod-docs-content-type: PROCEDURE
+[id="cnf-troubleshooting-exec-cpu-affinity_{context}"]
+= Troubleshoot ExecCPUAffinity configuration
+
+[role="_abstract"]
+If exec processes are not pinned to the expected CPU despite the pod meeting Guaranteed QoS and whole-integer CPU requirements, you can inspect the node-level CRI-O configuration to diagnose the issue.
+
+.Prerequisites
+
+* You have access to the cluster as a user with `cluster-admin` permissions.
+* You have installed the OpenShift CLI (`oc`).
+* You have identified the node where the affected pod is running.
+
+.Procedure
+
+. Start a debug session on the node where the pod is running:
++
+[source,terminal]
+----
+$ oc debug node/<node_name>
+----
+
+. Set `/host` as the root directory for the debug shell:
++
+[source,terminal]
+----
+# chroot /host
+----
+
+. Inspect the CRI-O runtime configuration file to verify the `ExecCPUAffinity` setting:
++
+[source,terminal]
+----
+# cat /etc/crio/crio.conf.d/99-runtimes.conf
+----
++
+The following example shows the expected output:
++
+[source,toml]
+----
+[crio.runtime.runtimes.high-performance]
+inherit_default_runtime = true
+exec_cpu_affinity = "first"
+----
++
+If `exec_cpu_affinity = "first"` is present, proceed to step 4 to verify the live configuration.
+If the setting is missing, skip to step 5 to exit the debug session and then investigate the cause in step 6.
+
+. Verify the live CRI-O configuration to confirm the setting is loaded into memory:
++
+[source,terminal]
+----
+# crio config | grep exec_cpu_affinity
+----
++
+The following example shows the expected output:
++
+[source,terminal]
+----
+exec_cpu_affinity = "first"
+----
+
+. Exit the debug session by typing `exit` twice: once to leave the chroot environment and once to close the debug pod:
++
+[source,terminal]
+----
+# exit
+$ exit
+----
++
+If the `exec_cpu_affinity` setting is present in both the runtime configuration file and the live CRI-O configuration, the feature is correctly configured.
+Skip to the Verification section.
+If the setting is missing, continue with the following steps to investigate.
+
+. Check whether the `PerformanceProfile` contains the disable annotation:
++
+[source,terminal]
+----
+$ oc get performanceprofile -o=jsonpath='{range .items[*]}{.metadata.name}{": "}{.metadata.annotations.performance\.openshift\.io/exec-cpu-affinity}{"\n"}{end}'
+----
++
+If the output shows `disable` for your profile, the feature has been explicitly turned off.
+Remove the annotation to re-enable `ExecCPUAffinity`.
+
+. Verify that the MachineConfigPool (MCP) has completed its rollout:
++
+[source,terminal]
+----
+$ oc get mcp
+----
++
+All pools must show `UPDATED=True` and `UPDATING=False`.
+If an MCP is still updating, wait for the rollout to complete and then verify the CRI-O configuration again.
+
+.Verification
+
+* If both the runtime configuration file and live CRI-O configuration show `exec_cpu_affinity = "first"`, the `ExecCPUAffinity` feature is correctly configured.
+Exec processes on Guaranteed QoS pods with whole-integer CPU requests are pinned to the first available core.
+
+* If the setting is missing after verifying all steps, see xref:../scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc#cnf-troubleshooting-exec-cpu-affinity-reference_{context}[Common ExecCPUAffinity issues and resolutions] for additional diagnostic steps.

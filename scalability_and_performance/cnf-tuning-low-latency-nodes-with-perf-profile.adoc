@@ -61,6 +61,19 @@ include::modules/cnf-configuring-power-saving-for-nodes.adoc[leveloffset=+1]
 
 * xref:../scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc#managing-device-interrupt-processing-for-guaranteed-pod-isolated-cpus_cnf-tuning-low-latency-nodes-with-perf-profile[Managing device interrupt processing for guaranteed pod isolated CPUs]
 
+[id="cnf-exec-cpu-affinity"]
+== Protecting low-latency workloads from exec operations
+
+include::modules/cnf-protecting-low-latency-workloads.adoc[leveloffset=+2]
+
+include::modules/cnf-enabling-cpu-isolation-for-executed-processes.adoc[leveloffset=+2]
+
+include::modules/cnf-disabling-cpu-isolation-for-executed-processes.adoc[leveloffset=+2]
+
+include::modules/cnf-troubleshooting-exec-cpu-affinity.adoc[leveloffset=+2]
+
+include::modules/cnf-troubleshooting-exec-cpu-affinity-reference.adoc[leveloffset=+2]
+
 include::modules/cnf-cpu-infra-container.adoc[leveloffset=+1]
 
 include::modules/restricting-cnf-cpu-infra-container.adoc[leveloffset=+1]

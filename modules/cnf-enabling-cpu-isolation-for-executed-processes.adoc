@@ -1,0 +1,210 @@
+// Module included in the following assemblies:
+//
+// * scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc
+
+:_mod-docs-content-type: PROCEDURE
+[id="cnf-enabling-cpu-isolation-for-executed-processes_{context}"]
+= Verify exec process CPU pinning on PerformanceProfile nodes
+
+[role="_abstract"]
+You can verify that `ExecCPUAffinity` is active by deploying a test pod and confirming that exec processes are pinned to the first CPU in the container's cpuset.
+This verification confirms that your latency-sensitive workloads are protected from exec operation interference.
+
+.Prerequisites
+
+* You have access to an {product-title} cluster using an account with `cluster-admin` permissions.
+* You have installed the OpenShift CLI (`oc`).
+* A `PerformanceProfile` is applied to the worker nodes.
+
+.Procedure
+
+. Create a namespace for testing the performance configuration:
++
+[source,terminal]
+----
+$ oc create namespace performance-profile-testing
+----
+
+. Retrieve the `RuntimeClass` created by the `PerformanceProfile`:
++
+[source,terminal]
+----
+$ oc get performanceprofile <profile_name> -o=jsonpath='{.status.runtimeClass}{"\n"}'
+----
++
+Replace `<profile_name>` with the name of your `PerformanceProfile`.
++
+The following example shows the expected output:
++
+[source,terminal]
+----
+performance-performance
+----
+
+. Create a YAML file named `test-pod.yaml` with the following content:
++
+[source,yaml,subs="attributes+,callouts"]
+----
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+  namespace: performance-profile-testing
+spec:
+  runtimeClassName: performance-performance <1>
+  containers:
+  - name: test
+    image: "quay.io/openshift-kni/cnf-tests:{product-version}"
+    command: ["sleep", "10h"]
+    resources:
+      requests:
+        cpu: "2"
+        memory: "256Mi"
+      limits:
+        cpu: "2"
+        memory: "256Mi"
+----
++
+<1> Replace `performance-performance` with the `RuntimeClass` from the previous step. The format is `performance-<profile_name>`.
++
+[NOTE]
+====
+The pod must meet the following requirements to trigger CPU pinning:
+
+* *Guaranteed QoS class*: Every container in the pod must define CPU and memory limits that exactly equal their corresponding requests.
+* *Whole-integer CPUs*: The CPU request must be a whole integer.
+On systems with Simultaneous Multithreading (SMT) enabled, request a multiple of the threads per core (typically 2) to ensure exclusive core allocation.
+* *Sufficient capacity*: The node must have enough isolated CPU capacity to satisfy the request.
+====
+
+. Apply the pod definition:
++
+[source,terminal]
+----
+$ oc apply -f test-pod.yaml
+----
+
+. Wait for the pod to reach `Ready` status:
++
+[source,terminal]
+----
+$ oc wait --for=condition=Ready pod/test -n performance-profile-testing --timeout=120s
+----
++
+If the pod does not become ready, verify that the node has sufficient isolated CPU capacity and that the `RuntimeClass` exists.
+
+. Identify the CPUs assigned to the container:
++
+[source,terminal]
+----
+$ oc exec -n performance-profile-testing test -- cat /sys/fs/cgroup/cpuset.cpus
+----
++
+The following example shows the expected output:
++
+[source,terminal]
+----
+4-5
+----
++
+The output shows the exclusive CPUs assigned to this container by the CPU Manager.
+Record these values for comparison.
++
+[NOTE]
+====
+In a multi-container pod, specify the container name using the `-c <container_name>` flag.
+====
+
+. Start a background exec process in the pod:
++
+[source,terminal]
+----
+$ oc exec -n performance-profile-testing test -- sleep 3600 &
+----
+
+. Identify the node where the test pod is running:
++
+[source,terminal]
+----
+$ oc get pod test -n performance-profile-testing -o=jsonpath='{.spec.nodeName}{"\n"}'
+----
+
+. Start a debug session on the node and set the root directory:
++
+[source,terminal]
+----
+$ oc debug node/<node_name>
+----
++
+[source,terminal]
+----
+# chroot /host
+----
+
+. Find the PID of the `sleep 3600` process on the node:
++
+[source,terminal]
+----
+# ps -ef | grep "sleep 3600"
+----
++
+The following example shows the expected output:
++
+[source,terminal]
+----
+1001     12345 12340  0 12:00 ? 00:00:00 sleep 3600
+----
++
+[NOTE]
+====
+The PID shown by your local shell when you ran the background `oc exec` command is the `oc exec` client process, not the `sleep` process on the node.
+Use the PID from the `ps` output on the node.
+====
+
+. Check the CPU affinity of the exec process, replacing `<PID>` with the PID from the previous step:
++
+[source,terminal]
+----
+# taskset -pc <PID>
+----
++
+The following example shows the expected output:
++
+[source,terminal]
+----
+pid 12345's current affinity list: 4
+----
+
+. Exit the debug session by typing `exit` twice: once to leave the chroot environment and once to close the debug pod:
++
+[source,terminal]
+----
+# exit
+$ exit
+----
+
+.Verification
+
+* Compare the `taskset` output against the container's cpuset from step 6.
+The exec process should be pinned to only the first CPU in the container's cpuset.
++
+For example, if the container has access to CPUs 4-5, the exec process should be pinned to CPU 4 only.
+This confirms that `ExecCPUAffinity` is active and your primary workload CPUs remain undisturbed.
++
+[NOTE]
+====
+On systems with SMT enabled, the first CPU includes its sibling thread.
+For example, if CPUs 4-5 are an SMT pair, the exec process is pinned to both CPUs 4 and 5.
+====
+
+. Clean up the test resources:
++
+[source,terminal]
+----
+$ oc delete namespace performance-profile-testing
+----
++
+[NOTE]
+====
+This command deletes all resources in the `performance-profile-testing` namespace, including any resources created during this procedure.
+====

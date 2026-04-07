@@ -1,0 +1,93 @@
+// Module included in the following assemblies:
+//
+// * scalability_and_performance/cnf-tuning-low-latency-nodes-with-perf-profile.adoc
+
+:_mod-docs-content-type: PROCEDURE
+[id="cnf-disabling-cpu-isolation-for-executed-processes_{context}"]
+= Disable CPU isolation for executed processes
+
+[role="_abstract"]
+If your workloads require exec processes to use any available core rather than being pinned to the first CPU, you can disable the `ExecCPUAffinity` feature.
+Disabling this feature reverts to the previous behavior where exec processes can run on any CPU within the container's cpuset.
+
+[WARNING]
+====
+Adding or removing the `performance.openshift.io/exec-cpu-affinity` annotation triggers a MachineConfig rollout that reboots the affected nodes.
+Plan this change during a maintenance window.
+====
+
+[IMPORTANT]
+====
+The `performance.openshift.io/exec-cpu-affinity: "disable"` annotation is a temporary opt-out mechanism and is expected to be removed in a future release.
+====
+
+.Prerequisites
+
+* You have installed the OpenShift CLI (`oc`).
+* You have logged in as a user with `cluster-admin` privileges.
+* A `PerformanceProfile` is applied to the worker nodes.
+
+.Procedure
+
+. List existing performance profiles to identify the correct profile:
++
+[source,terminal]
+----
+$ oc get performanceprofile
+----
+
+. Add the annotation that disables CPU isolation for exec processes, replacing `<profile_name>` with the name of your `PerformanceProfile`:
++
+[source,terminal]
+----
+$ oc annotate performanceprofile <profile_name> performance.openshift.io/exec-cpu-affinity=disable
+----
++
+Alternatively, edit the `PerformanceProfile` directly:
++
+[source,terminal]
+----
+$ oc edit performanceprofile <profile_name>
+----
++
+Add the following annotation under the `metadata` section:
++
+[source,yaml]
+----
+metadata:
+  name: <profile_name>
+  annotations:
+    performance.openshift.io/exec-cpu-affinity: "disable"
+----
+
+. Wait for the MachineConfigPool (MCP) to finish updating:
++
+[source,terminal]
+----
+$ oc get mcp
+----
++
+All pools should show `UPDATED=True` and `UPDATING=False` before proceeding.
+
+.Verification
+
+* Verify that the annotation is applied:
++
+[source,terminal]
+----
+$ oc get performanceprofile <profile_name> -o=jsonpath='{.metadata.annotations.performance\.openshift\.io/exec-cpu-affinity}{"\n"}'
+----
++
+The following example shows the expected output:
++
+[source,terminal]
+----
+disable
+----
+
+[NOTE]
+====
+To re-enable `ExecCPUAffinity`, remove the annotation by running `oc annotate performanceprofile <profile_name> performance.openshift.io/exec-cpu-affinity-` (the trailing `-` removes the annotation).
+Removing the annotation also triggers a node reboot.
+Wait for the MCP to finish updating before verifying.
+====
