@@ -1,0 +1,42 @@
+// Module included in the following assemblies:
+//
+// * installing/install_config/configuring-firewall.adoc
+
+:_mod-docs-content-type: CONCEPT
+[id="commatrix-node-disruption-policy_{context}"]
+= NodeDisruptionPolicy for nftables rule updates
+
+[role="_abstract"]
+By default, changes to `MachineConfig` resources trigger a full node reboot.
+You can use a `NodeDisruptionPolicy` to override this behavior for nftables firewall rule updates so that rule changes take effect without disrupting workloads on the node.
+
+When you generate firewall rules with the `commatrix` plugin in `butane` or `mc` format, the plugin generates a `node-disruption-policy.yaml` patch file alongside the firewall rule files.
+This patch configures the Machine Config Operator to handle nftables-related changes without rebooting the node.
+
+The generated `NodeDisruptionPolicy` patch contains the following entries:
+
+* A `units` entry for the `nftables.service` systemd unit with a `Reload` action.
+When the `MachineConfig` resource updates the `nftables.service` unit, the Machine Config Operator reloads the service instead of rebooting the node.
+* A `files` entry for `/etc/sysconfig/nftables.conf` with a `Restart` action for `nftables.service`.
+When the `MachineConfig` resource updates the nftables configuration file, the Machine Config Operator restarts the `nftables.service` unit to apply the new rules.
+
+When you apply the `NodeDisruptionPolicy` patch, one of the following scenarios applies:
+
+No existing `NodeDisruptionPolicy` entries:: If the `MachineConfiguration` resource named `cluster` does not define any `nodeDisruptionPolicy` entries, you can apply the generated patch file directly by using `oc patch`.
+Existing `NodeDisruptionPolicy` entries:: If the `MachineConfiguration` resource already contains `nodeDisruptionPolicy` entries, you must manually merge the nftables-related entries into the existing configuration by using `oc edit`.
+Adding entries from the generated file to the existing `units` and `files` lists ensures that the nftables policy does not overwrite your other disruption policies.
+
+[NOTE]
+====
+`NodeDisruptionPolicy` requires {product-title} 4.17 or later.
+If your cluster runs an earlier version, the Machine Config Operator does not support `NodeDisruptionPolicy` and applying the patch results in an API validation error.
+====
+
+[IMPORTANT]
+====
+If any other `MachineConfig` change in the same update requires a node reboot, the `NodeDisruptionPolicy` non-reboot actions are superseded and the node reboots regardless of the nftables policy.
+====
+
+[role="_additional-resources"]
+.Additional resources
+* xref:../../machine_configuration/machine-config-node-disruption.adoc#machine-config-node-disruption[Minimizing node disruption with MachineConfig changes]
