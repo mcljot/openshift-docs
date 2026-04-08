@@ -7,7 +7,7 @@ include::_attributes/common-attributes.adoc[]
 
 toc::[]
 
-If you use a firewall, you must configure it so that {product-title} can access the sites that it requires to function. You must always grant access to some sites, and you grant access to more if you use {red-hat-lightspeed}, the Telemetry service, a cloud to host your cluster, and certain build strategies.
+If you use a firewall, you must configure it so that {product-title} can access the sites that it requires to function. You must always grant access to some sites. You must grant access to more sites if you use {red-hat-lightspeed}, the Telemetry service, a cloud to host your cluster, or certain build strategies.
 
 include::modules/configuring-firewall.adoc[leveloffset=+1]
 
@@ -28,5 +28,11 @@ include::modules/network-commatrix-plugin-install.adoc[leveloffset=+1]
 * xref:../../cli_reference/cli_manager/index.adoc#cli-manager-overview[{cli-manager} overview]
 
 include::modules/network-commatrix-plugin-generate.adoc[leveloffset=+1]
+
+include::modules/commatrix-node-disruption-policy.adoc[leveloffset=+1]
+
+include::modules/commatrix-generate-butane.adoc[leveloffset=+1]
+
+include::modules/commatrix-generate-mc.adoc[leveloffset=+1]
 
 include::modules/commatrix-plugin-reference.adoc[leveloffset=+1]

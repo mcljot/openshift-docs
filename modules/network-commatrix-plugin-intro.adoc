@@ -6,6 +6,7 @@
 [id="network-commatrix-plugin-intro_{context}"]
 = Ingress network flow analysis with the `commatrix` plugin
 
+[role="_abstract"]
 The `commatrix` plugin for the `oc` command generates ingress network flow data from your cluster. You can also use the plugin to identify any differences between open ports on the host and expected ingress flows for your environment.
 
 The plugin generates ingress flows to {product-title} services for the following environments:
@@ -16,3 +17,7 @@ The plugin generates ingress flows to {product-title} services for the following
 * {sno-caps} on {aws-short}
 
 The plugin outputs the network flow data in various formats, such as CSV or JSON.
+
+You can also use the `commatrix` plugin to generate nftables firewall rules in Butane or `MachineConfig` format.
+These rules restrict ingress traffic on cluster nodes to only the flows defined in the communication matrix, enforcing a zero-trust security model.
+The plugin also generates a `NodeDisruptionPolicy` patch alongside the rules to apply updates without triggering node reboots.

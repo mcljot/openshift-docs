@@ -1,0 +1,222 @@
+// Module included in the following assemblies:
+//
+// * installing/install_config/configuring-firewall.adoc
+
+:_mod-docs-content-type: PROCEDURE
+[id="commatrix-generate-mc_{context}"]
+= Generate nftables firewall rules as MachineConfig resources
+
+[role="_abstract"]
+You can generate nftables firewall rules as ready-to-apply `MachineConfig` resources by using the `commatrix` plugin.
+The generated `MachineConfig` resources contain nftables rules that allow only the ingress flows defined in the communication matrix, enforcing a zero-trust security model on your cluster nodes.
+This format does not require the `butane` CLI and is recommended for disconnected environments.
+
+[WARNING]
+====
+Errors in nftables rules can block legitimate traffic or isolate nodes from the cluster.
+Review all generated rules carefully before applying them.
+====
+
+.Prerequisites
+
+* You installed the OpenShift CLI (`oc`).
+* You logged in as a user with `cluster-admin` privileges.
+* You installed Podman.
+* You installed the `commatrix` plugin.
+
+.Procedure
+
+. Generate firewall rules as `MachineConfig` resources by running the following command:
++
+[source,terminal]
+----
+$ oc commatrix generate --format mc
+----
++
+By default, the plugin writes the output files to a `communication-matrix` directory in your current working directory.
+The plugin generates one `MachineConfig` file per node pool, named `mc-<pool_name>.yaml`, and a `node-disruption-policy.yaml` patch file.
++
+To specify a custom output directory, use the `--destDir` flag:
++
+[source,terminal]
+----
+$ oc commatrix generate --format mc --destDir <output_directory>
+----
++
+To generate separate firewall rules for custom node groups, use the `--custom-node-group` flag:
++
+[source,terminal]
+----
+$ oc commatrix generate --format mc --custom-node-group <group_name>=<label_selector>
+----
++
+[NOTE]
+====
+Custom node groups require a pre-existing `MachineConfigPool` that matches the custom group name.
+Verify that the pool exists before applying the generated `MachineConfig` resources:
+
+[source,terminal]
+----
+$ oc get mcp <group_name>
+----
+
+If no matching `MachineConfigPool` exists, the `MachineConfig` resources are accepted by the API but the rules are not applied to any nodes.
+====
+
+. Review the generated `MachineConfig` files by running the following command:
++
+[source,terminal]
+----
+$ cat communication-matrix/mc-<pool_name>.yaml
+----
+
+. Decode and review the nftables rules embedded in a `MachineConfig` file by running the following command:
++
+In the following command, replace `<pool_name>` with the name of the node pool:
++
+[source,terminal]
+----
+$ awk -F ',' '/source: data:/ {print $NF}' communication-matrix/mc-<pool_name>.yaml | base64 -d -w0 | gunzip
+----
++
+The nftables rules in the `MachineConfig` files are base64-encoded and gzip-compressed.
+This command decodes and decompresses the rules for review.
+Verify that the rules allow the ingress flows that your cluster requires.
+
+. Review the generated `NodeDisruptionPolicy` patch by running the following command:
++
+[source,terminal]
+----
+$ cat communication-matrix/node-disruption-policy.yaml
+----
+
+. Check whether your cluster already defines `NodeDisruptionPolicy` entries by running the following command:
++
+[source,terminal]
+----
+$ oc get -o yaml machineconfiguration cluster
+----
+
+. Apply the `NodeDisruptionPolicy` patch:
++
+--
+* If the `MachineConfiguration` resource does not define any `nodeDisruptionPolicy` entries, apply the patch directly:
++
+[source,terminal]
+----
+$ oc patch machineconfiguration cluster --type=merge --patch-file=communication-matrix/node-disruption-policy.yaml
+----
+
+* If the `MachineConfiguration` resource already contains `nodeDisruptionPolicy` entries, manually add the entries from `node-disruption-policy.yaml` to the existing `.spec.nodeDisruptionPolicy.units` and `.spec.nodeDisruptionPolicy.files` lists:
++
+[source,terminal]
+----
+$ oc edit machineconfiguration cluster
+----
+--
+
+. Apply the `MachineConfig` resources by running the following command for each node pool:
++
+[IMPORTANT]
+====
+You must apply the `NodeDisruptionPolicy` patch before applying `MachineConfig` resources.
+If you apply `MachineConfig` resources without the `NodeDisruptionPolicy` in place, the Machine Config Operator triggers a full node reboot.
+====
++
+[source,terminal]
+----
+$ oc apply -f communication-matrix/mc-<pool_name>.yaml
+----
++
+The plugin generates `MachineConfig` resources with the naming pattern `98-nftables-commatrix-<pool_name>`.
+
+.Verification
+
+. Verify that the nodes did not reboot by checking the node uptime:
++
+In the following command, replace `<node_name>` with the name of a cluster node:
++
+[source,terminal]
+----
+$ oc debug node/<node_name> -- chroot /host uptime
+----
++
+If the `NodeDisruptionPolicy` was applied correctly, the node uptime is longer than the time since you applied the `MachineConfig` resources.
+
+. Verify that the nftables rules are active on a node by running the following command:
++
+In the following command, replace `<node_name>` with the name of a cluster node:
++
+[source,terminal]
+----
+$ oc debug node/<node_name> -- chroot /host nft list ruleset
+----
++
+The output shows the active nftables ruleset, which includes the rules from the communication matrix.
+Verify that the output contains chains and rules from the `openshift_filter` table.
+
+. Verify that denied traffic is logged with rate limiting by checking the node journal:
++
+[source,terminal]
+----
+$ oc debug node/<node_name> -- chroot /host journalctl -k --grep nftables
+----
++
+Denied packets are logged, but log entries are rate-limited to one per minute with an initial burst of five entries.
+
+[id="commatrix-generate-mc-revert_{context}"]
+== Reverting nftables firewall rules applied as MachineConfig resources
+
+If you need to remove the nftables firewall rules from your cluster nodes, delete the `MachineConfig` resources and clean up the `NodeDisruptionPolicy` entries.
+
+.Procedure
+
+. Identify the `MachineConfig` resources created by the `commatrix` plugin by running the following command:
++
+[source,terminal]
+----
+$ oc get machineconfig | grep nftables
+----
+
+. Delete the `MachineConfig` resource for each node pool by running the following command:
++
+[source,terminal]
+----
+$ oc delete machineconfig 98-nftables-commatrix-<pool_name>
+----
+
+. Wait for all `MachineConfigPool` resources to return to the `UPDATED` state:
++
+[source,terminal]
+----
+$ oc get mcp
+----
++
+.Example output showing pools in `UPDATED` state
+[source,terminal]
+----
+NAME     CONFIG                                             UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT   UPDATEDMACHINECOUNT   DEGRADEDMACHINECOUNT   AGE
+master   rendered-master-809846e71104f1d3a64b96c52c8f8dbe   True      False      False      1              1                   1                     0                      160d
+worker   rendered-worker-fcd0520b8069189a37c869201f2e7bfe   True      False      False      0              0                   0                     0                      160d
+----
+
+. Verify that the custom nftables rules were removed from each node:
++
+[source,terminal]
+----
+$ oc debug node/<node_name> -- chroot /host bash -c 'nft list ruleset 2>&1 | grep -q openshift_filter && echo "Custom rules still present" || echo "Custom rules removed"'
+----
+
+. Remove the nftables-related `NodeDisruptionPolicy` entries by editing the `MachineConfiguration` resource:
++
+[source,terminal]
+----
+$ oc edit machineconfiguration cluster
+----
++
+Remove the `nftables.service` entry from `.spec.nodeDisruptionPolicy.units` and the `/etc/sysconfig/nftables.conf` entry from `.spec.nodeDisruptionPolicy.files`.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:../../machine_configuration/machine-config-node-disruption.adoc#machine-config-node-disruption[Minimizing node disruption with MachineConfig changes]
+* link:https://access.redhat.com/articles/7090422[Custom nftables firewall rules in OpenShift]
