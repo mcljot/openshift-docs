@@ -24,6 +24,13 @@ As a cluster administrator, you can configure a multi-network policy for any of 
 Support for configuring multi-network policies for SR-IOV secondary networks is only supported with kernel network interface controllers (NICs). SR-IOV is not supported for Data Plane Development Kit (DPDK) applications.
 ====
 
+[IMPORTANT]
+====
+In {product-title} 4.22 and later, the multi-network policy backend uses nftables.
+The iptables backend has been removed and there is no option to revert to it.
+The `MultiNetworkPolicy` API and user-facing configuration are unchanged.
+====
+
 include::modules/nw-multi-network-policy-differences.adoc[leveloffset=+1]
 
 include::modules/nw-multi-network-policy-enable.adoc[leveloffset=+1]
