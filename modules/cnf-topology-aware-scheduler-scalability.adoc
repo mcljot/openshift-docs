@@ -1,0 +1,64 @@
+// Module included in the following assemblies:
+//
+// *scalability_and_performance/cnf-numa-aware-scheduling.adoc
+
+:_mod-docs-content-type: CONCEPT
+[id="cnf-topology-aware-scheduler-scalability_{context}"]
+= Understanding topology-aware scheduler scalability
+
+[role="_abstract"]
+You can scale the NUMA-aware secondary scheduler to support clusters with up to 500 nodes.
+Understanding how the scheduler consumes resources at scale helps you size your control plane correctly and avoid resource exhaustion during cluster growth.
+
+[discrete]
+== How node count affects scheduler resource consumption
+
+The NUMA-aware secondary scheduler relies on the `NodeResourceTopology` custom resource definition (CRD) to track per-node NUMA zone availability.
+As the number of nodes in a cluster increases, the volume of `NodeResourceTopology` objects that the scheduler must process grows proportionally.
+
+During each scheduling cycle, the scheduler evaluates all `NodeResourceTopology` objects to determine the optimal node placement for incoming pods.
+This evaluation involves reading the CRD data from an internal cache and comparing NUMA zone resources against pod requirements.
+The time required for this evaluation increases with the number of nodes, which directly affects scheduling latency.
+
+The `cacheResyncPeriod` parameter in the `NUMAResourcesScheduler` CR controls how often the scheduler refreshes its internal cache of `NodeResourceTopology` data from the API server.
+In larger clusters, shorter resync intervals improve scheduling accuracy by providing more current topology data, but they also increase load on the API server.
+Finding the right balance between data freshness and API server load is essential for maintaining reliable scheduler performance at scale.
+
+[discrete]
+== Impact of the Burstable QoS default
+
+The NUMA-aware scheduler pod defaults to `Burstable` quality of service (QoS).
+This change from the earlier `Guaranteed` QoS default reduces the baseline control plane resource consumption from `600m` CPU and `1200Mi` memory to requests of `150m` CPU and `500Mi` memory with no resource limits.
+
+The reduced resource footprint is particularly significant for large clusters, where control plane resource budgets must accommodate not only the scheduler but also other operator pods, the API server, etcd, and controller managers.
+By defaulting to `Burstable` QoS, the scheduler pod consumes fewer guaranteed resources while retaining the ability to burst above its requests during intensive scheduling periods.
+
+If your control plane nodes experience memory pressure or if your operational policies require eviction protection for the scheduler pod, you can opt in to `Guaranteed` QoS.
+For details, see the xref:../scalability_and_performance/cnf-numa-aware-scheduling.adoc#cnf-numa-aware-scheduler-qos-change-rn_{context}[NUMA-aware scheduler pod defaults to Burstable QoS] release note.
+
+[discrete]
+== High availability mode resource implications
+
+When high availability (HA) mode is enabled for the NUMA-aware scheduler, the NUMA Resources Operator deploys multiple scheduler replicas across the control plane nodes to ensure redundancy.
+The Operator detects the number of control plane nodes and deploys a matching number of replicas.
+
+Each replica consumes system resources based on the active QoS profile.
+With the `Burstable` QoS default, each replica requests `150m` CPU and `500Mi` memory, resulting in a combined baseline request that scales linearly with the number of control plane nodes.
+Opting in to `Guaranteed` QoS increases the per-replica commitment to `600m` CPU and `1200Mi` memory, which significantly raises the total reserved resource requirements.
+
+When you plan control plane sizing for large clusters with HA mode, account for the aggregate resource requirements of all scheduler replicas in addition to the other control plane components.
+
+[discrete]
+== Planning for large cluster deployments
+
+Before you deploy or expand a cluster to 200 nodes or more with NUMA-aware scheduling, consider the following factors:
+
+* **Control plane sizing**: Ensure that control plane nodes have sufficient CPU and memory headroom to accommodate the scheduler pod's resource requirements, especially if you use `Guaranteed` QoS or HA mode.
+
+* **API server load**: The number of `NodeResourceTopology` CRD updates scales with the number of worker nodes and the configured polling interval. Review the `infoRefreshPeriod` setting in the `NUMAResourcesOperator` CR to control the volume of updates.
+
+* **Cache refresh tuning**: Set the `cacheResyncPeriod` in the `NUMAResourcesScheduler` CR to a nonzero value that balances scheduling accuracy with API server load. Start with `5s` for clusters with 200 to 300 nodes and `10s` for clusters with 300 to 500 nodes. Adjust based on observed API server load and scheduling latency in your environment.
+
+* **Workload churn**: Clusters with frequent pod creation and termination generate more `NodeResourceTopology` updates. High pod churn increases the importance of tuning the cache resync period and polling configuration to maintain scheduling accuracy without overwhelming the API server.
+
+For detailed tuning recommendations, see xref:../scalability_and_performance/cnf-numa-aware-scheduling.adoc#cnf-optimizing-topology-aware-scheduler-large-clusters_{context}[Optimizing topology-aware scheduling for large clusters].
