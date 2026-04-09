@@ -1,0 +1,168 @@
+// Module included in the following assemblies:
+//
+// *scalability_and_performance/cnf-numa-aware-scheduling.adoc
+
+:_mod-docs-content-type: CONCEPT
+[id="cnf-optimizing-topology-aware-scheduler-large-clusters_{context}"]
+= Optimizing topology-aware scheduling for large clusters
+
+[role="_abstract"]
+You can optimize the NUMA-aware secondary scheduler for clusters with 200 or more nodes by tuning cache resync intervals, polling configurations, and the scheduler QoS profile.
+These optimization points help you balance scheduling accuracy, API server load, and control plane resource consumption for your specific cluster size and workload profile.
+
+[discrete]
+== Tuning the cache resync period
+
+The `cacheResyncPeriod` parameter in the `NUMAResourcesScheduler` CR controls how often the scheduler refreshes its internal view of node topology data.
+For large clusters, tuning this parameter is one of the most effective ways to balance scheduling accuracy with API server load.
+
+Consider the following guidelines when you set the `cacheResyncPeriod` value:
+
+* For clusters with 200 to 300 nodes, start with a `cacheResyncPeriod` of `5s` and adjust based on observed API server load and scheduling latency in your environment.
+* For clusters with 300 to 500 nodes, start with a `cacheResyncPeriod` of `10s` or higher and adjust based on your cluster's API server capacity and scheduling requirements.
+* Setting `cacheResyncPeriod` to `0` disables periodic resync entirely.
+Use this setting only if your workload scheduling pattern is highly predictable and the risk of stale topology data is acceptable.
+
+The following example shows a `NUMAResourcesScheduler` CR with a `cacheResyncPeriod` of `10s` for a cluster with 300 to 500 nodes:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesScheduler
+metadata:
+  name: numaresourcesscheduler
+spec:
+  imageSpec: "registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9:v{product-version}"
+  cacheResyncPeriod: "10s"
+# ...
+----
+
+[NOTE]
+====
+The `cacheResyncPeriod` setting requires that `podsFingerprinting` is set to `Enabled` or `EnabledExclusiveResources` in the `NUMAResourcesOperator` CR.
+Without pods fingerprinting enabled, the cache resync mechanism cannot accurately track resource availability.
+====
+
+[discrete]
+== Configuring pods fingerprinting for scheduler accuracy
+
+The `podsFingerprinting` parameter in the `NUMAResourcesOperator` CR determines whether the node topology exporter includes point-in-time information about pods currently running on each node.
+This information enables the scheduler to make more accurate placement decisions.
+
+The following options are available:
+
+`EnabledExclusiveResources`:: Reports fingerprint data only for pods that use exclusive resources, such as `Guaranteed` QoS pods with integer CPU requests.
+This is the default value and provides a good balance between accuracy and resource consumption for most deployments.
+
+`Enabled`:: Reports fingerprint data for all pods on the node.
+Use this setting when you need the highest scheduling accuracy and your cluster can tolerate the additional reporting load.
+
+`Disabled`:: Disables pods fingerprinting.
+This reduces exporter resource usage but prevents the scheduler from using `cacheResyncPeriod` to track pending resources.
+
+For clusters with 200 or more nodes, `EnabledExclusiveResources` is recommended because it limits the volume of fingerprint data that flows through the API server while still providing accurate scheduling decisions for NUMA-sensitive workloads.
+
+[discrete]
+== Setting the polling refresh mode and period
+
+The `infoRefreshMode` and `infoRefreshPeriod` parameters in the `NUMAResourcesOperator` CR control how often the node topology exporter polls the kubelet for resource data.
+In large clusters, the polling configuration directly affects the number of `NodeResourceTopology` updates that the API server processes.
+
+Consider the following configurations for large clusters:
+
+`Periodic` mode with longer intervals:: Set `infoRefreshMode` to `Periodic` and increase `infoRefreshPeriod` to `15s` or `30s` for clusters with 300 or more nodes.
+This reduces the volume of updates while still providing reasonably current topology data.
+
+`Events` mode for dynamic workloads:: Set `infoRefreshMode` to `Events` if your workload pattern involves frequent pod churn.
+In this mode, the exporter updates topology data only when pod lifecycle events occur, which can be more efficient than periodic polling if pod churn is moderate.
+
+Combined `PeriodicAndEvents` mode:: Set `infoRefreshMode` to `PeriodicAndEvents` to use both mechanisms.
+This provides the most current data but generates the highest volume of API server traffic.
+Use this mode only for clusters where scheduling accuracy is more important than API server load.
+
+The following example shows a `NUMAResourcesOperator` CR with `infoRefreshMode` set to `Periodic` and `infoRefreshPeriod` set to `15s`:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesOperator
+metadata:
+  name: numaresourcesoperator
+spec:
+  nodeGroups:
+    - machineConfigPoolSelector:
+        matchLabels:
+          pools.operator.machineconfiguration.openshift.io/worker: ""
+      config:
+        infoRefreshMode: Periodic
+        infoRefreshPeriod: "15s"
+# ...
+----
++
+Replace the `machineConfigPoolSelector` label with the label that matches your target `MachineConfigPool`.
+
+[discrete]
+== Choosing the appropriate QoS profile
+
+The NUMA-aware scheduler pod supports two QoS profiles that affect how the pod consumes control plane resources.
+Choose the profile that matches your operational requirements:
+
+`Burstable` QoS (default):: The scheduler pod requests `150m` CPU and `500Mi` memory with no resource limits.
+This profile is recommended for most deployments because it reduces the baseline control plane resource footprint and allows the scheduler to use resources beyond its requests during peak scheduling periods.
+The tradeoff is that the scheduler pod is not protected from eviction during node memory pressure events.
+
+`Guaranteed` QoS (opt-in):: The scheduler pod requests `600m` CPU and `1200Mi` memory with matching limits.
+Use this profile in environments where the scheduler pod must be protected from eviction, such as clusters where control plane node memory is often under pressure.
++
+To enable `Guaranteed` QoS, add the following annotation to the `NUMAResourcesScheduler` CR:
++
+[source,yaml,subs="attributes+"]
+----
+apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesScheduler
+metadata:
+  name: numaresourcesscheduler
+  annotations:
+    config.numa-operator.openshift.io/scheduler-qos-request: "guaranteed"
+spec:
+  imageSpec: "registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9:v{product-version}"
+# ...
+----
+
+[IMPORTANT]
+====
+The `config.numa-operator.openshift.io/scheduler-qos-request` annotation was introduced in {product-title} 4.20 and is targeted for removal in {product-title} 4.24.
+After the annotation is removed, `Burstable` is the only supported QoS class for the scheduler pod.
+====
+
+[discrete]
+== Best practices for large-cluster deployments
+
+When you deploy the NUMA-aware scheduler in clusters with 200 or more nodes, follow these best practices:
+
+* Use `Burstable` QoS (the default) unless you have a specific requirement for eviction protection on the scheduler pod.
+
+* Enable HA mode with the default automatic replica detection to ensure scheduler availability during control plane node maintenance.
+
+* Set `cacheResyncPeriod` to a nonzero value and enable `podsFingerprinting` to ensure the scheduler has current topology data.
+
+* Monitor scheduler pod resource consumption after initial deployment and after significant changes to workload patterns.
+Use the following command in the `openshift-numaresources` namespace to observe actual resource usage:
++
+[source,terminal]
+----
+$ oc adm top pod -n openshift-numaresources
+----
++
+Review the CPU and memory columns for the scheduler pod.
+If CPU usage consistently exceeds `500m` or memory usage approaches the control plane node's available capacity, consider enabling `Guaranteed` QoS to protect the scheduler pod from eviction.
+Monitor for scheduler pod eviction events with the following command:
++
+[source,terminal]
+----
+$ oc get events -n openshift-numaresources --field-selector reason=Evicted
+----
+
+* Align the `infoRefreshPeriod` in the `NUMAResourcesOperator` CR with the `cacheResyncPeriod` in the `NUMAResourcesScheduler` CR.
+Set the exporter refresh period shorter than the cache resync period to ensure the scheduler has reasonably current data when it refreshes its cache.
+For example, if your `cacheResyncPeriod` is `10s`, set `infoRefreshPeriod` to `5s` in `Periodic` mode.

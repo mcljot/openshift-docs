@@ -1,0 +1,121 @@
+// Module included in the following assemblies:
+//
+// *scalability_and_performance/cnf-numa-aware-scheduling.adoc
+
+:_mod-docs-content-type: REFERENCE
+[id="cnf-numa-aware-scheduler-qos-change-rn_{context}"]
+= NUMA-aware scheduler pod defaults to Burstable QoS
+
+[role="_abstract"]
+Starting in {product-title} 4.22, the NUMA-aware secondary scheduler pod uses a `Burstable` Quality of Service (QoS) profile by default.
+Previously, the scheduler pod used a `Guaranteed` QoS profile.
+If your environment requires `Guaranteed` QoS for the scheduler pod, you can opt in by adding an annotation to the `NUMAResourcesScheduler` custom resource (CR).
+
+[discrete]
+== Summary of changes
+
+The following table summarizes the QoS default change in {product-title} 4.22:
+
+.NUMA-aware scheduler pod QoS defaults
+[cols="1,1,1", options="header"]
+|===
+|Setting
+|Previous default (4.21 and earlier)
+|New default (4.22)
+
+|QoS class
+|`Guaranteed`
+|`Burstable`
+
+|CPU request
+|600m
+|150m
+
+|Memory request
+|1200Mi
+|500Mi
+
+|CPU limit
+|600m
+|No limit
+
+|Memory limit
+|1200Mi
+|No limit
+|===
+
+The `Burstable` profile reduces the scheduler pod's baseline resource footprint on the control plane.
+The scheduler pod can burst above its resource requests during peak scheduling periods.
+However, the scheduler pod is no longer protected from eviction during node memory pressure events.
+
+[discrete]
+== Opting in to Guaranteed QoS
+
+If your control plane is subject to memory pressure or your operational policies require eviction protection for critical scheduling components, you can restore `Guaranteed` QoS.
+To do so, add the `config.numa-operator.openshift.io/scheduler-qos-request` annotation to the `NUMAResourcesScheduler` CR.
+
+Add the annotation to the `NUMAResourcesScheduler` CR as shown in the following example:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: nodetopology.openshift.io/v1
+kind: NUMAResourcesScheduler
+metadata:
+  name: numaresourcesscheduler
+  annotations:
+    config.numa-operator.openshift.io/scheduler-qos-request: "guaranteed"
+spec:
+  imageSpec: "registry.redhat.io/openshift4/noderesourcetopology-scheduler-rhel9:v{product-version}"
+# ...
+----
+
+After you apply this annotation, the Operator reconciles the scheduler deployment and sets resource requests and limits to `600m` CPU and `1200Mi` memory, restoring the `Guaranteed` QoS class.
+
+[IMPORTANT]
+====
+The annotation value must be lowercase `"guaranteed"`.
+Values with different capitalization, such as `"Guaranteed"`, are silently ignored and the scheduler remains at `Burstable` QoS.
+====
+
+To verify that the scheduler pod is running with the expected QoS class, run the following command:
+
+[source,terminal]
+----
+$ oc get pod -n openshift-numaresources -l app=secondary-scheduler -o jsonpath='{.items[0].status.qosClass}'
+----
+
+The expected output is `Guaranteed`.
+If you did not apply the annotation, the expected output is `Burstable`.
+
+[discrete]
+== Deprecation timeline
+
+The opt-in annotation follows this deprecation schedule:
+
+.QoS annotation deprecation timeline
+[cols="1,3", options="header"]
+|===
+|Version
+|Status
+
+|{product-title} 4.20
+|The `config.numa-operator.openshift.io/scheduler-qos-request` annotation is introduced.
+The default QoS remains `Guaranteed`.
+
+|{product-title} 4.22
+|The default QoS changes to `Burstable`.
+You can use the annotation with the value `"guaranteed"` to opt in to `Guaranteed` QoS.
+If you previously used the annotation with the value `"burstable"` in {product-title} 4.20 or 4.21, remove it.
+In 4.22, only the value `"guaranteed"` is recognized.
+Any other value, including `"burstable"`, is ignored and the scheduler defaults to `Burstable` QoS.
+
+|{product-title} 4.24 (targeted)
+|The annotation is targeted for removal.
+After removal, `Burstable` is the only supported QoS class for the scheduler pod.
+|===
+
+[IMPORTANT]
+====
+Plan your migration to `Burstable` QoS before the targeted annotation removal in {product-title} 4.24.
+After the annotation is removed, you can no longer configure `Guaranteed` QoS for the NUMA-aware scheduler pod.
+====
